@@ -1,6 +1,6 @@
 # Prompt2Box
 
-Code for [Prompt2Box: Uncovering Entailment Structure among LLM Prompts](https://arxiv.org/abs/2603.21438).
+Code for [Prompt2Box:Improving LLM Weakness Discovery and Specificity Estimation by Uncovering Entailment Structure among Prompts](https://arxiv.org/abs/2603.21438).
 
 Prompt2Box learns box embeddings for prompts and responses so overlap, containment, and volume can be used to model semantic similarity and entailment among LLM prompts. The repository includes training, evaluation, visualization, and hierarchical clustering utilities used for the paper.
 

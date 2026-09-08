@@ -15,7 +15,10 @@ from typing import Dict, List, Optional, Tuple
 
 import torch
 import torch.nn as nn
+import wandb
 from datasets import Dataset, load_dataset, load_from_disk
+from hyperbolic_similarity import (hyperbolic_similarity,
+                                   hyperbolic_similarity_entailment)
 from sentence_transformers import (SentenceTransformer,
                                    SentenceTransformerTrainer,
                                    SentenceTransformerTrainingArguments,
@@ -24,14 +27,15 @@ from sentence_transformers.evaluation import SequentialEvaluator
 from sentence_transformers.losses import CachedMultipleNegativesRankingLoss
 from sentence_transformers.training_args import BatchSamplers
 
-import wandb
-from box_similarity import similarity_function, similarity_function_entailment
+from box_similarity import (similarity_function,
+                            similarity_function_entailment,
+                            vector_entailment_similarity_csdelta)
 from EmbeddingSimilarityEvaluatorDiff import (EmbeddingSimilarityEvaluatorDiff,
                                               TripletEvaluatorDiff)
 
 sys.path.append("evaluation")
 
-#TODO: Set random seed to replicated runs
+# TODO: Set random seed to replicated runs
 
 
 @dataclass
@@ -53,9 +57,7 @@ class TrainingConfig:
     entailment_type: str = ""
 
     # Training mode
-    use_vector_mode: bool = (
-        False  # If True, train standard vector embeddings instead of box embeddings
-    )
+    mode: str = "box"
 
     # Model hyperparameters
     volume_temp: float = 1.0
@@ -65,8 +67,8 @@ class TrainingConfig:
     grad_norm: float = 1.0
 
     # Paths
-    # base_directory: str = "/work/pi_mccallum_umass_edu/nbhuiya_umass_edu/box_embeddings"
-    base_directory: str = "."
+    base_directory: str = "/work/pi_mccallum_umass_edu/nbhuiya_umass_edu/box_embeddings"
+    # base_directory: str = "."
 
 
 class VectorEntailmentHead(nn.Module):
@@ -141,7 +143,7 @@ class VectorEntailmentHead(nn.Module):
         with open(load_path / "classifier_config.json") as f:
             config = json.load(f)
 
-        print(config)
+        # print(config)
         mlp_head = VectorEntailmentHead(config["input_dim"])
         mlp_head.load_state_dict(
             torch.load(load_path / "vector_entailment_classifier.pth")
@@ -206,7 +208,7 @@ class MLPHead(nn.Module):
         with open(load_path / "config.json") as f:
             config = json.load(f)
 
-        print(config)
+        # print(config)
         mlp_head = MLPHead(config["input_dim"], config["output_dim"])
         mlp_head.load_state_dict(torch.load(load_path / "mlp_head.pth"))
         return mlp_head
@@ -291,19 +293,20 @@ class DatasetManager:
 
         # if self.config.use_vector_mode:
         #     return datasets
+        dir = "dataset_files"
 
         # MNLI triplets
         datasets["mnli"] = Dataset.from_dict(
-            load_from_disk("./dataset_files/mnli_triplets")[: self.config.dataset_size]
+            load_from_disk(f"./{dir}/mnli_triplets")[: self.config.dataset_size]
         )
 
         # FollowBench
         datasets["followbench"] = Dataset.from_dict(
-            load_from_disk("./dataset_files/followbench_dataset")[:5000]
+            load_from_disk(f"./{dir}/followbench_dataset")[:5000]
         )
 
         datasets["links"] = Dataset.from_dict(
-            load_from_disk("./dataset_files/links_dataset_with_negative_fixed/")[
+            load_from_disk(f"./{dir}/links_dataset_with_negative_fixed/")[
                 : self.config.dataset_size
             ]
         )
@@ -311,11 +314,13 @@ class DatasetManager:
         # Synthesized datasets
         if self.config.use_synthesized:
             datasets["synthesized"] = Dataset.from_dict(
-                load_from_disk("./dataset_files/synthesized_dataset")[: self.config.dataset_size]
+                load_from_disk(f"./{dir}/synthesized_dataset")[
+                    : self.config.dataset_size
+                ]
             ).shuffle(seed=42)
         elif self.config.use_synthesized_negative:
             datasets["synthesized"] = Dataset.from_dict(
-                load_from_disk("./dataset_files/synthesized_dataset_negative_new")[
+                load_from_disk(f"./{dir}/synthesized_dataset_negative_new")[
                     : self.config.dataset_size
                 ]
             ).shuffle(seed=42)
@@ -362,7 +367,11 @@ class ModelFactory:
 
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-        if config.use_vector_mode:
+        if (
+            config.mode == "vector"
+            or config.mode == "csdelta"
+            or config.mode == "hyperbolic"
+        ):
             # Create standard vector model without MLP head
             input_dim = transformer.get_word_embedding_dimension()
             # TODO : Make this work properly i.e setup the proper options
@@ -387,10 +396,16 @@ class LossManager:
 
     def create_losses(self) -> Dict[str, CachedMultipleNegativesRankingLoss]:
         """Create loss functions for different dataset types."""
-        if self.config.use_vector_mode:
+        if self.config.mode == "vector":
             return self.create_losses_vector()
-        else:
+        elif self.config.mode == "box":
             return self.create_losses_box()
+        elif self.config.mode == "box_normalize":
+            return self.create_losses_box(normalize=True)
+        elif self.config.mode == "hyperbolic":
+            return self.create_losses_hyperbolic()
+        else:
+            return self.create_losses_csdelta()
 
     def vector_entailment_similarity_diff(
         self,
@@ -418,7 +433,9 @@ class LossManager:
 
         return similarity_matrix
 
-    def create_losses_box(self) -> Dict[str, CachedMultipleNegativesRankingLoss]:
+    def create_losses_box(
+        self, normalize=False
+    ) -> Dict[str, CachedMultipleNegativesRankingLoss]:
         """Create loss functions for box embeddings."""
         losses = {}
 
@@ -426,7 +443,11 @@ class LossManager:
         losses["response_instruction"] = CachedMultipleNegativesRankingLoss(
             self.model,
             similarity_fct=lambda x, y: similarity_function(
-                x, y, self.config.volume_temp, self.config.intersection_temp
+                x,
+                y,
+                self.config.volume_temp,
+                self.config.intersection_temp,
+                normalize=normalize,
             ),
             mini_batch_size=self.config.mini_batch_size,
             show_progress_bar=False,
@@ -450,6 +471,65 @@ class LossManager:
 
         return losses
 
+    def create_losses_hyperbolic(
+        self, normalize=False
+    ) -> Dict[str, CachedMultipleNegativesRankingLoss]:
+        """Create loss functions for box embeddings."""
+        losses = {}
+
+        # Standard similarity loss
+        losses["response_instruction"] = CachedMultipleNegativesRankingLoss(
+            self.model,
+            similarity_fct=lambda x, y: hyperbolic_similarity(
+                x,
+                y,
+                1.0,
+            ),
+            mini_batch_size=self.config.mini_batch_size,
+            show_progress_bar=False,
+        )
+
+        # Entailment loss
+        losses["entailment"] = CachedMultipleNegativesRankingLoss(
+            self.model,
+            similarity_fct=lambda x, y: hyperbolic_similarity_entailment(x, y, 1.0),
+            mini_batch_size=self.config.mini_batch_size,
+            show_progress_bar=False,
+        )
+
+        # Additional losses for different dataset types
+        losses["nli"] = losses["entailment"]
+        losses["train_eval"] = losses["response_instruction"]
+        losses["train_synth"] = losses["entailment"]
+        losses["links"] = losses["entailment"]
+
+        return losses
+
+    def create_losses_csdelta(self) -> Dict[str, CachedMultipleNegativesRankingLoss]:
+        """Create loss functions for vector models using cosine similarity."""
+        losses = {}
+
+        # Standard cosine similarity loss for vector models
+        losses["response_instruction"] = CachedMultipleNegativesRankingLoss(
+            self.model,
+            mini_batch_size=self.config.mini_batch_size,
+            show_progress_bar=False,
+        )
+
+        losses["entailment"] = CachedMultipleNegativesRankingLoss(
+            self.model,
+            mini_batch_size=self.config.mini_batch_size,
+            show_progress_bar=False,
+            similarity_fct=vector_entailment_similarity_csdelta,
+        )
+
+        losses["nli"] = losses["entailment"]
+        losses["train_eval"] = losses["response_instruction"]
+        losses["train_synth"] = losses["entailment"]
+        losses["links"] = losses["entailment"]
+
+        return losses
+
     def create_losses_vector(self) -> Dict[str, CachedMultipleNegativesRankingLoss]:
         """Create loss functions for vector models using cosine similarity."""
         losses = {}
@@ -465,7 +545,15 @@ class LossManager:
             self.model,
             mini_batch_size=self.config.mini_batch_size,
             show_progress_bar=False,
+            # type="entailment"
         )
+        # losses["entailment"] = CachedMultipleNegativesRankingLoss(
+        # self.model,
+        # mini_batch_size=self.config.mini_batch_size,
+        # show_progress_bar=False,
+        # # similarity_fct=vector_entailment_similarity_csdelta,
+        # )
+
         losses["nli"] = losses["entailment"]
         losses["train_eval"] = losses["response_instruction"]
         losses["train_synth"] = losses["entailment"]
@@ -486,12 +574,21 @@ class EvaluatorManager:
         similarity_to_use_entailment = ""
         similarity_to_use_similarity = ""
 
-        if config.use_vector_mode:
+        if config.mode == "vector":
             similarity_to_use_entailment = "cosine"
             similarity_to_use_similarity = "cosine"
-        else:
+        elif config.mode == "box":
             similarity_to_use_entailment = "box_entailment"
             similarity_to_use_similarity = "box_intersection"
+        elif config.mode == "csdelta":
+            similarity_to_use_entailment = "csdelta"
+            similarity_to_use_similarity = "cosine"
+        elif config.mode == "box_normalize":
+            similarity_to_use_entailment = "box_entailment"
+            similarity_to_use_similarity = "box_intersection_normalize"
+        elif config.mode == "hyperbolic":
+            similarity_to_use_entailment = "hyperbolic_entailment"
+            similarity_to_use_similarity = "hyperbolic_similairity"
 
         # STS-B evaluator
         stsb_eval = load_dataset("sentence-transformers/stsb", split="validation")
@@ -536,14 +633,15 @@ class EvaluatorManager:
 class BoxEmbeddingTrainer:
     """Main trainer class that orchestrates the training process."""
 
-    def __init__(self, config: TrainingConfig):
+    def __init__(self, config: TrainingConfig, skip_wandb_init=False):
         self.config = config
         self.dataset_manager = DatasetManager(config)
-        self.setup_wandb()
+        if not skip_wandb_init:
+            self.setup_wandb()
 
     def setup_wandb(self):
         """Initialize Weights & Biases logging."""
-        os.environ["WANDB_PROJECT"] = "test"
+        os.environ["WANDB_PROJECT"] = "clean_box_embeddings"
         wandb.login()
 
         wandb_config = {
@@ -571,7 +669,7 @@ class BoxEmbeddingTrainer:
             )
         else:
             wandb.init(
-                project="clean_box_embeddings",
+                project="box_embeddings",
                 config=wandb_config,
                 name=self.config.run_name,
             )
@@ -584,7 +682,7 @@ class BoxEmbeddingTrainer:
         # Load entailment data
         train_datasets = {"response_instruction": infinity_dataset["train"]}
         validation_datasets = {}
-        print(self.config.entailment_type)
+        # print(self.config.entailment_type)
         if self.config.entailment_type != "none":
             entailment_train, entailment_val = (
                 self.dataset_manager.load_entailment_dataset()
@@ -592,14 +690,15 @@ class BoxEmbeddingTrainer:
             train_datasets["entailment"] = entailment_train
             validation_datasets = {"entailment_val": entailment_val}
         else:
-            #WARNING: Horrible way of doing things
-            self.config.entailment_type = "dataset_files/new_entailment_dataset_with_sister_with_negative"
+            # WARNING: Horrible way of doing things
+            self.config.entailment_type = (
+                "new_entailment_dataset_with_sister_with_negative"
+            )
             entailment_train, entailment_val = (
                 self.dataset_manager.load_entailment_dataset()
             )
             self.config.entailment_type = "none"
             validation_datasets = {"entailment_val": entailment_val}
-
 
         # Load auxiliary datasets
         aux_datasets = self.dataset_manager.load_auxiliary_datasets()
@@ -639,7 +738,7 @@ class BoxEmbeddingTrainer:
         elif self.config.use_synthesized_negative:
             synthesized_suffix = "_with_synthesized_negative"
 
-        model_mode = "vector" if self.config.use_vector_mode else "box"
+        model_mode = self.config.mode
         local_path = (
             f"{self.config.model_type}_{self.config.dataset_size}_"
             f"use_simcse_{self.config.use_simcse}_new_entailment_corrected_"
@@ -713,7 +812,7 @@ class BoxEmbeddingTrainer:
         elif self.config.use_synthesized_negative:
             synthesized_suffix = "_synth_neg"
 
-        mode = "vector" if self.config.use_vector_mode else "box"
+        mode = self.config.mode
         entailment_name = (
             Path(self.config.entailment_type).name
             if self.config.entailment_type
@@ -792,9 +891,19 @@ def parse_arguments() -> TrainingConfig:
     )
     parser.add_argument("--grad_norm", default=1.0, help="Grad Norm", type=float)
     parser.add_argument(
-        "--use_vector_mode",
-        action="store_true",
-        help="Train basic vector models instead of box embeddings",
+        "--intersection_temp",
+        type=float,
+        default=0.001,
+        help="Intersection temperature",
+    )
+    parser.add_argument(
+        "--volume_temp", type=float, default=1.0, help="Volume temperature"
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["box", "vector", "csdelta", "box_normalize", "hyperbolic"],
+        # action="store_true",
+        help="choose the mode",
     )
 
     args = parser.parse_args()
@@ -813,8 +922,10 @@ def parse_arguments() -> TrainingConfig:
         use_synthesized_negative=args.use_synthesized_negative,
         entailment_type=args.entailment_type,
         use_links=args.use_links,
-        use_vector_mode=args.use_vector_mode,
+        mode=args.mode,
         grad_norm=args.grad_norm,
+        intersection_temp=args.intersection_temp,
+        volume_temp=args.volume_temp,
     )
 
 
