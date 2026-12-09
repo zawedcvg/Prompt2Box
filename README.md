@@ -123,14 +123,26 @@ The clustering script currently contains an empty checkpoint path placeholder be
 If you use this repository or the paper, please cite:
 
 ```bibtex
-@misc{bhuiya2026prompt2boxuncoveringentailmentstructure,
-      title={PROMPT2BOX: Uncovering Entailment Structure among LLM Prompts},
-      author={Neeladri Bhuiya and Shib Sankar Dasgupta and Andrew McCallum and Haw-Shiuan Chang},
-      year={2026},
-      eprint={2603.21438},
-      archivePrefix={arXiv},
-      primaryClass={cs.CL},
-      url={https://arxiv.org/abs/2603.21438},
+@inproceedings{bhuiya-etal-2026-prompt2box,
+    title = "{P}rompt2{B}ox: Improving {LLM} Weakness Discovery and Specificity Estimation by Uncovering Entailment Structure among Prompts",
+    author = "Bhuiya, Neeladri  and
+      Dasgupta, Shib Sankar  and
+      McCallum, Andrew  and
+      Chang, Haw-Shiuan",
+    editor = "Lee, Hung-Yi  and
+      Dev, Sunipa  and
+      Li, Junyi Jessy  and
+      Elliott, Desmond",
+    booktitle = "Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing",
+    month = oct,
+    year = "2026",
+    address = "Budapest, Hungary",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2026.emnlp-main.2495/",
+    doi = "10.18653/2026.emnlp-main.2495",
+    pages = "56643--56670",
+    ISBN = "979-8-89176-459-0",
+    abstract = "To discover the weaknesses of LLMs, researchers often embed prompts into a vector space and cluster them to extract insightful patterns. However, vector embeddings primarily capture topical similarity. As a result, prompts that share a topic but differ in specificity, and consequently in difficulty, are often represented similarly, making fine-grained weakness analysis difficult. To address this limitation, we propose Prompt2Box:, which embeds prompts into a box embedding space using a trained encoder. The encoder, trained on existing and synthesized datasets, outputs box embeddings that capture not only semantic similarity but also specificity relations between prompts (e.g., ``writing an adventure story'' is more specific than ``writing a story''. We further develop a novel dimension reduction technique for box embeddings to facilitate dataset visualization and comparison. Our experiments demonstrate that box embeddings consistently capture prompt specificity better than vector baselines and achieve up to 45{\%} error reduction compared to the prompt length baseline. On the downstream task of creating hierarchical clustering trees for 17 LLMs from the UltraFeedback dataset, Prompt2Box: can identify 13.5{\%} more LLM weaknesses than vector baselines and achieves an approximately 33{\%} stronger correlation between hierarchical depth and instruction specificity."
 }
 ```
 
