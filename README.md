@@ -55,9 +55,7 @@ datasets used by the trainer, including both SURI-derived entailment variants.
 These are Hugging Face saved datasets; use `datasets.load_from_disk()` to load
 them. Infinity-Instruct and STS-B are downloaded separately by the trainer;
 accept Infinity-Instruct's access conditions on Hugging Face before training.
-Trained model checkpoints are not included in the dataset archive. The pretrained
-Prompt2Box checkpoint is available at
-[Zawedcvg/box_embeddings_base](https://huggingface.co/Zawedcvg/box_embeddings_base).
+The pretrained Prompt2Box checkpoint is available at [Zawedcvg/box_embeddings_base](https://huggingface.co/Zawedcvg/box_embeddings_base).
 
 ## Training
 
