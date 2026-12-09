@@ -36,7 +36,7 @@ The local training datasets are distributed as a versioned archive at
 [Zawedcvg/Prompt2Box-datasets](https://huggingface.co/datasets/Zawedcvg/Prompt2Box-datasets).
 Prompt2Box's original dataset contributions are licensed under Apache-2.0;
 third-party source material retains its original licenses and terms.
-See [the dataset card](DATASET_CARD.md) for row counts, schemas, provenance, and
+See [the dataset card](https://huggingface.co/datasets/Zawedcvg/Prompt2Box-datasets) for row counts, schemas, provenance, and
 licensing details.
 
 From the repository root, with the Hugging Face CLI installed:
