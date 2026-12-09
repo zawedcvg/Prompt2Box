@@ -32,17 +32,32 @@ source .venv/bin/activate
 
 The scripts load public datasets from Hugging Face, including `BAAI/Infinity-Instruct`, `openbmb/UltraFeedback`, `allenai/WildChat`, `allenai/WildBench`, and `sentence-transformers/stsb`.
 
-Some workflows also expect local datasets or checkpoints, for example:
+The local training datasets are distributed as a versioned archive at
+[Zawedcvg/Prompt2Box-datasets](https://huggingface.co/datasets/Zawedcvg/Prompt2Box-datasets).
+Prompt2Box's original dataset contributions are licensed under Apache-2.0;
+third-party source material retains its original licenses and terms.
+See [the dataset card](DATASET_CARD.md) for row counts, schemas, provenance, and
+licensing details.
 
-- `./dataset_files/mnli_triplets`
-- `./dataset_files/followbench_dataset`
-- `./dataset_files/links_dataset_with_negative_fixed/`
-- `./dataset_files/synthesized_dataset`
-- `./dataset_files/synthesized_dataset_negative_new`
-- `./data/raw/datasets/new_entailment_dataset_with_sister/`
-- trained SentenceTransformer checkpoint directories passed to evaluation or visualization scripts
+From the repository root, with the Hugging Face CLI installed:
 
-Create these paths or update the command-line arguments before running the corresponding workflows.
+```bash
+hf download Zawedcvg/Prompt2Box-datasets \
+  dataset_files.zip dataset_files.zip.sha256 \
+  --repo-type dataset --revision v1.0.1 --local-dir .
+sha256sum --check dataset_files.zip.sha256
+unzip dataset_files.zip
+```
+
+Extract into a clean checkout, or back up existing datasets before replacing
+them. The archive includes the top-level `dataset_files/` directory and all local
+datasets used by the trainer, including both SURI-derived entailment variants.
+These are Hugging Face saved datasets; use `datasets.load_from_disk()` to load
+them. Infinity-Instruct and STS-B are downloaded separately by the trainer;
+accept Infinity-Instruct's access conditions on Hugging Face before training.
+Trained model checkpoints are not included in the dataset archive. The pretrained
+Prompt2Box checkpoint is available at
+[Zawedcvg/box_embeddings_base](https://huggingface.co/Zawedcvg/box_embeddings_base).
 
 ## Training
 
@@ -51,15 +66,19 @@ Train a box embedding model with `box_sentence_trainer.py`:
 ```bash
 python box_sentence_trainer.py \
   --model pretrained \
+  --mode box \
   --dataset_size 50000 \
   --run_name prompt2box \
   --batch_size 2048 \
   --mini_batch_size 8 \
-  --entailment_type ./data/raw/datasets/new_entailment_dataset_with_sister/ \
+  --entailment_type ./dataset_files/new_entailment_dataset_with_sister/ \
   --use_links
 ```
 
-Add `--use_vector_mode` to train a vector baseline instead of box embeddings. Training reports to Weights & Biases, so run `wandb login` or configure W&B before launching training.
+Use `--mode vector` to train a vector baseline instead of box embeddings. Training
+reports to Weights & Biases, so run `wandb login` or configure W&B before launching
+training. Model outputs are saved under `./outputs/`. Batch sizes should be
+adjusted for the available GPU memory.
 
 ## Evaluation
 

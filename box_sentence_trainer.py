@@ -67,8 +67,7 @@ class TrainingConfig:
     grad_norm: float = 1.0
 
     # Paths
-    base_directory: str = "/work/pi_mccallum_umass_edu/nbhuiya_umass_edu/box_embeddings"
-    # base_directory: str = "."
+    base_directory: str = "./outputs"
 
 
 class VectorEntailmentHead(nn.Module):
@@ -692,7 +691,7 @@ class BoxEmbeddingTrainer:
         else:
             # WARNING: Horrible way of doing things
             self.config.entailment_type = (
-                "new_entailment_dataset_with_sister_with_negative"
+                "dataset_files/new_entailment_dataset_with_sister_with_negative"
             )
             entailment_train, entailment_val = (
                 self.dataset_manager.load_entailment_dataset()
@@ -902,6 +901,7 @@ def parse_arguments() -> TrainingConfig:
     parser.add_argument(
         "--mode",
         choices=["box", "vector", "csdelta", "box_normalize", "hyperbolic"],
+        default="box",
         # action="store_true",
         help="choose the mode",
     )
